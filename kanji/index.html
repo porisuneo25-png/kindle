@@ -99,6 +99,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
     if(inp.value!==s)inp.value=s;
     refreshReg();
   }
+  var note='';
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition,rec=null,srFailed=false;
   function canVoice(){return !!dictation||(!!SR&&!srFailed)}
   function emptyMsg(){return canVoice()?'下の赤いボタンを押して、<br>話してください':'下の赤いボタンを押して、<br>キーボードのマイクで話してください'}
@@ -113,7 +114,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
   inp.addEventListener('input',function(){show(clean(inp.value));cands.innerHTML=''});
   inp.addEventListener('keydown',function(e){if(e.key==='Enter'){inp.blur()}});
 
-  $('reset').addEventListener('click',function(){cands.innerHTML='';show('')});
+  $('reset').addEventListener('click',function(){cands.innerHTML='';if(typeof killRec==='function')killRec();note='';setMic();show('')});
 
   /* ---------- 登録 ---------- */
   reg.addEventListener('click',function(){
@@ -127,28 +128,35 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
   /* ---------- 音声 ---------- */
   function setMic(){
     mic.classList.toggle('on',listening);
-    mic.textContent=listening?'👂 きいています…（もう一度でとめる）':(canVoice()?'🎤 おして話す':'🎤 おして、キーボードのマイクで話す');
+    mic.textContent=listening?'👂 きいています…':(note||(canVoice()?'🎤 おして話す':'🎤 おして、キーボードのマイクで話す'));
+  }
+  function killRec(){
+    if(rec){var r=rec;rec=null;r.onstart=r.onresult=r.onerror=r.onend=null;try{r.abort()}catch(e){}}
+    listening=false;
   }
   function startSR(){
+    killRec();note='';
     try{
-      rec=new SR();rec.lang='ja-JP';rec.interimResults=true;rec.maxAlternatives=5;rec.continuous=false;
-      rec.onstart=function(){listening=true;setMic()};
-      rec.onresult=function(e){
-        var r=e.results[e.results.length-1],s=clean(r[0].transcript);
+      var r=new SR();rec=r;r.lang='ja-JP';r.interimResults=true;r.maxAlternatives=5;r.continuous=false;
+      r.onstart=function(){listening=true;setMic()};
+      r.onresult=function(e){
+        var x=e.results[e.results.length-1],s=clean(x[0].transcript);
         if(s)show(s);
-        if(r.isFinal){
+        if(x.isFinal){
           cands.innerHTML='';var seen={};seen[s]=1;
-          for(var i=1;i<r.length;i++){var a=clean(r[i].transcript);if(a&&!seen[a]){seen[a]=1;addCand(a)}}
+          for(var i=1;i<x.length;i++){var a=clean(x[i].transcript);if(a&&!seen[a]){seen[a]=1;addCand(a)}}
         }
       };
-      rec.onerror=function(e){
+      r.onerror=function(e){
         listening=false;
-        if(e.error==='not-allowed'||e.error==='service-not-allowed'||e.error==='audio-capture'||e.error==='language-not-supported'){srFailed=true;if(!text)big.innerHTML=emptyMsg();inp.focus()}
+        if(e.error==='not-allowed'||e.error==='service-not-allowed'||e.error==='language-not-supported'){srFailed=true;note='';if(!text)big.innerHTML=emptyMsg();inp.focus()}
+        else if(e.error==='no-speech'){note='🎤 きこえませんでした。もう一度おす'}
+        else if(e.error!=='aborted'){note='🎤 もう一度おす'}
         setMic();
       };
-      rec.onend=function(){listening=false;setMic()};
-      rec.start();
-    }catch(err){srFailed=true;setMic();if(!text)big.innerHTML=emptyMsg();inp.focus()}
+      r.onend=function(){listening=false;setMic()};
+      r.start();
+    }catch(err){listening=false;note='🎤 もう一度おす';setMic()}
   }
   function addCand(a){
     var b=document.createElement('button');b.type='button';b.textContent=a;
@@ -160,7 +168,6 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
       cands.innerHTML='';
       try{dictation.start().catch(function(){})}catch(e){}
     }else if(SR&&!srFailed){
-      if(listening&&rec){try{rec.stop()}catch(e){}return}
       cands.innerHTML='';startSR();
     }else{inp.focus()}
   });
