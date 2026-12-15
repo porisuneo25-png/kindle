@@ -130,33 +130,45 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
     mic.classList.toggle('on',listening);
     mic.textContent=listening?'👂 きいています…':(note||(canVoice()?'🎤 おして話す':'🎤 おして、キーボードのマイクで話す'));
   }
-  function killRec(){
-    if(rec){var r=rec;rec=null;r.onstart=r.onresult=r.onerror=r.onend=null;try{r.abort()}catch(e){}}
-    listening=false;
+  var wantStart=false;
+  function killRec(){wantStart=false;if(rec){try{rec.abort()}catch(e){}}listening=false}
+  function getRec(){
+    if(rec)return rec;
+    var r=new SR();rec=r;r.lang='ja-JP';r.interimResults=true;r.maxAlternatives=5;r.continuous=false;
+    r.onstart=function(){listening=true;setMic()};
+    r.onresult=function(e){
+      var x=e.results[e.results.length-1],s=clean(x[0].transcript);
+      if(s)show(s);
+      if(x.isFinal){
+        cands.innerHTML='';var seen={};seen[s]=1;
+        for(var i=1;i<x.length;i++){var a=clean(x[i].transcript);if(a&&!seen[a]){seen[a]=1;addCand(a)}}
+      }
+    };
+    r.onerror=function(e){
+      listening=false;
+      if(e.error==='not-allowed'||e.error==='service-not-allowed'||e.error==='language-not-supported'){srFailed=true;note='';if(!text)big.innerHTML=emptyMsg();inp.focus()}
+      else if(e.error==='no-speech'){note='🎤 きこえませんでした。もう一度おす'}
+      else if(e.error!=='aborted'){note='🎤 もう一度おす'}
+      setMic();
+    };
+    r.onend=function(){listening=false;setMic();if(wantStart){wantStart=false;doStart()}};
+    return r;
+  }
+  function doStart(){
+    note='';
+    try{getRec().start()}
+    catch(err){
+      // まだ前のが動いている：止めて、終わったらもう一度始める
+      wantStart=true;try{rec.abort()}catch(e){}
+      setTimeout(function(){
+        if(wantStart){wantStart=false;rec=null;try{getRec().start()}catch(e2){note='🎤 もう一度おす';setMic()}}
+      },500);
+    }
   }
   function startSR(){
-    killRec();note='';
-    try{
-      var r=new SR();rec=r;r.lang='ja-JP';r.interimResults=true;r.maxAlternatives=5;r.continuous=false;
-      r.onstart=function(){listening=true;setMic()};
-      r.onresult=function(e){
-        var x=e.results[e.results.length-1],s=clean(x[0].transcript);
-        if(s)show(s);
-        if(x.isFinal){
-          cands.innerHTML='';var seen={};seen[s]=1;
-          for(var i=1;i<x.length;i++){var a=clean(x[i].transcript);if(a&&!seen[a]){seen[a]=1;addCand(a)}}
-        }
-      };
-      r.onerror=function(e){
-        listening=false;
-        if(e.error==='not-allowed'||e.error==='service-not-allowed'||e.error==='language-not-supported'){srFailed=true;note='';if(!text)big.innerHTML=emptyMsg();inp.focus()}
-        else if(e.error==='no-speech'){note='🎤 きこえませんでした。もう一度おす'}
-        else if(e.error!=='aborted'){note='🎤 もう一度おす'}
-        setMic();
-      };
-      r.onend=function(){listening=false;setMic()};
-      r.start();
-    }catch(err){listening=false;note='🎤 もう一度おす';setMic()}
+    if(listening){wantStart=true;try{rec.abort()}catch(e){}
+      setTimeout(function(){if(wantStart){wantStart=false;rec=null;doStart()}},500)}
+    else doStart();
   }
   function addCand(a){
     var b=document.createElement('button');b.type='button';b.textContent=a;
