@@ -57,6 +57,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
     <button type="button" id="reg" class="reg" disabled>登録</button>
   </div>
   <button id="mic" type="button">🎤 おして話す</button>
+  <div id="dbg" style="font-size:12px;color:var(--sub);text-align:center;min-height:16px"></div>
 </div>
 
 <div class="sheet" id="sheet" role="dialog" aria-label="辞書">
@@ -130,6 +131,8 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
     mic.classList.toggle('on',listening);
     mic.textContent=listening?'👂 きいています（もう一度おすと止まる）':(note||(canVoice()?'🎤 おして話す':'🎤 おして、キーボードのマイクで話す'));
   }
+  var dbgEl=$('dbg'),dlog=[];
+  function log(t){dlog.push(t);if(dlog.length>5)dlog.shift();dbgEl.textContent=dlog.join(' > ')}
   function killRec(){
     var r=rec;rec=null;
     if(r){r.onstart=r.onresult=r.onerror=r.onend=null;try{r.abort()}catch(e){}}
@@ -137,11 +140,12 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
   }
   // 一度おすと、ずっときいたまま。話すたびに新しい文字に入れかわる
   function startSR(){
-    killRec();note='';
+    killRec();note='';srFailed=false;
     try{
       var r=new SR();rec=r;r.lang='ja-JP';r.continuous=true;r.interimResults=true;r.maxAlternatives=5;
-      r.onstart=function(){listening=true;setMic()};
+      r.onstart=function(){listening=true;log('start');setMic()};
       r.onresult=function(e){
+        log('result'+e.results.length);
         var x=e.results[e.results.length-1],s=clean(x[0].transcript);
         if(s)show(s);
         cands.innerHTML='';
@@ -151,14 +155,15 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
         }
       };
       r.onerror=function(e){
+        log('error:'+e.error);
         if(e.error==='not-allowed'||e.error==='service-not-allowed'||e.error==='language-not-supported'){srFailed=true;note='';listening=false;if(!text)big.innerHTML=emptyMsg();inp.focus()}
         else if(e.error==='no-speech'){note='🎤 きこえませんでした。もう一度おす';listening=false}
         else if(e.error!=='aborted'){note='🎤 もう一度おす';listening=false}
         setMic();
       };
-      r.onend=function(){if(rec===r){listening=false;setMic()}};
-      r.start();
-    }catch(err){listening=false;note='🎤 もう一度おす';setMic()}
+      r.onend=function(){log('end');if(rec===r){listening=false;setMic()}};
+      log('tap');r.start();
+    }catch(err){log('throw:'+(err&&err.name));listening=false;note='🎤 もう一度おす';setMic()}
   }
   function addCand(a){
     var b=document.createElement('button');b.type='button';b.textContent=a;
