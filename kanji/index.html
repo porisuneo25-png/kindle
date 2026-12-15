@@ -57,7 +57,6 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
     <button type="button" id="reg" class="reg" disabled>登録</button>
   </div>
   <button id="mic" type="button">🎤 おして話す</button>
-  <div id="dbg" style="font-size:12px;color:var(--sub);text-align:center;min-height:16px"></div>
 </div>
 
 <div class="sheet" id="sheet" role="dialog" aria-label="辞書">
@@ -131,8 +130,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
     mic.classList.toggle('on',listening);
     mic.textContent=listening?'👂 きいています（もう一度おすと止まる）':(note||(canVoice()?'🎤 おして話す':'🎤 おして、キーボードのマイクで話す'));
   }
-  var dbgEl=$('dbg'),dlog=[];
-  function log(t){dlog.push(t);if(dlog.length>5)dlog.shift();dbgEl.textContent=dlog.join(' > ')}
+  function log(){}
   var lastRaw='',baseRaw='';
   function killRec(){
     var r=rec;rec=null;
