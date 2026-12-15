@@ -115,7 +115,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
   inp.addEventListener('input',function(){show(clean(inp.value));cands.innerHTML=''});
   inp.addEventListener('keydown',function(e){if(e.key==='Enter'){inp.blur()}});
 
-  $('reset').addEventListener('click',function(){cands.innerHTML='';show('')});
+  $('reset').addEventListener('click',function(){cands.innerHTML='';baseRaw=lastRaw;show('')});
 
   /* ---------- 登録 ---------- */
   reg.addEventListener('click',function(){
@@ -133,6 +133,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
   }
   var dbgEl=$('dbg'),dlog=[];
   function log(t){dlog.push(t);if(dlog.length>5)dlog.shift();dbgEl.textContent=dlog.join(' > ')}
+  var lastRaw='',baseRaw='';
   function killRec(){
     var r=rec;rec=null;
     if(r){r.onstart=r.onresult=r.onerror=r.onend=null;try{r.abort()}catch(e){}}
@@ -140,13 +141,16 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
   }
   // 一度おすと、ずっときいたまま。話すたびに新しい文字に入れかわる
   function startSR(){
-    killRec();note='';srFailed=false;
+    killRec();note='';srFailed=false;lastRaw='';baseRaw='';
     try{
       var r=new SR();rec=r;r.lang='ja-JP';r.continuous=true;r.interimResults=true;r.maxAlternatives=5;
       r.onstart=function(){listening=true;log('start');setMic()};
       r.onresult=function(e){
         log('result'+e.results.length);
-        var x=e.results[e.results.length-1],s=clean(x[0].transcript);
+        var x=e.results[e.results.length-1],raw=clean(x[0].transcript),s=raw;
+        lastRaw=raw;
+        if(baseRaw&&raw.indexOf(baseRaw)===0)s=raw.slice(baseRaw.length);
+        else if(baseRaw&&raw!==baseRaw)baseRaw='';
         if(s)show(s);
         cands.innerHTML='';
         if(x.isFinal){
