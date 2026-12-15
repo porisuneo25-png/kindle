@@ -114,7 +114,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
   inp.addEventListener('input',function(){show(clean(inp.value));cands.innerHTML=''});
   inp.addEventListener('keydown',function(e){if(e.key==='Enter'){inp.blur()}});
 
-  $('reset').addEventListener('click',function(){cands.innerHTML='';if(typeof killRec==='function')killRec();note='';setMic();show('')});
+  $('reset').addEventListener('click',function(){cands.innerHTML='';show('')});
 
   /* ---------- 登録 ---------- */
   reg.addEventListener('click',function(){
@@ -128,47 +128,37 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
   /* ---------- 音声 ---------- */
   function setMic(){
     mic.classList.toggle('on',listening);
-    mic.textContent=listening?'👂 きいています…':(note||(canVoice()?'🎤 おして話す':'🎤 おして、キーボードのマイクで話す'));
+    mic.textContent=listening?'👂 きいています（もう一度おすと止まる）':(note||(canVoice()?'🎤 おして話す':'🎤 おして、キーボードのマイクで話す'));
   }
-  var wantStart=false;
-  function killRec(){wantStart=false;if(rec){try{rec.abort()}catch(e){}}listening=false}
-  function getRec(){
-    if(rec)return rec;
-    var r=new SR();rec=r;r.lang='ja-JP';r.interimResults=true;r.maxAlternatives=5;r.continuous=false;
-    r.onstart=function(){listening=true;setMic()};
-    r.onresult=function(e){
-      var x=e.results[e.results.length-1],s=clean(x[0].transcript);
-      if(s)show(s);
-      if(x.isFinal){
-        cands.innerHTML='';var seen={};seen[s]=1;
-        for(var i=1;i<x.length;i++){var a=clean(x[i].transcript);if(a&&!seen[a]){seen[a]=1;addCand(a)}}
-      }
-    };
-    r.onerror=function(e){
-      listening=false;
-      if(e.error==='not-allowed'||e.error==='service-not-allowed'||e.error==='language-not-supported'){srFailed=true;note='';if(!text)big.innerHTML=emptyMsg();inp.focus()}
-      else if(e.error==='no-speech'){note='🎤 きこえませんでした。もう一度おす'}
-      else if(e.error!=='aborted'){note='🎤 もう一度おす'}
-      setMic();
-    };
-    r.onend=function(){listening=false;setMic();if(wantStart){wantStart=false;doStart()}};
-    return r;
+  function killRec(){
+    var r=rec;rec=null;
+    if(r){r.onstart=r.onresult=r.onerror=r.onend=null;try{r.abort()}catch(e){}}
+    listening=false;
   }
-  function doStart(){
-    note='';
-    try{getRec().start()}
-    catch(err){
-      // まだ前のが動いている：止めて、終わったらもう一度始める
-      wantStart=true;try{rec.abort()}catch(e){}
-      setTimeout(function(){
-        if(wantStart){wantStart=false;rec=null;try{getRec().start()}catch(e2){note='🎤 もう一度おす';setMic()}}
-      },500);
-    }
-  }
+  // 一度おすと、ずっときいたまま。話すたびに新しい文字に入れかわる
   function startSR(){
-    if(listening){wantStart=true;try{rec.abort()}catch(e){}
-      setTimeout(function(){if(wantStart){wantStart=false;rec=null;doStart()}},500)}
-    else doStart();
+    killRec();note='';
+    try{
+      var r=new SR();rec=r;r.lang='ja-JP';r.continuous=true;r.interimResults=true;r.maxAlternatives=5;
+      r.onstart=function(){listening=true;setMic()};
+      r.onresult=function(e){
+        var x=e.results[e.results.length-1],s=clean(x[0].transcript);
+        if(s)show(s);
+        cands.innerHTML='';
+        if(x.isFinal){
+          var seen={};seen[s]=1;
+          for(var i=1;i<x.length;i++){var a=clean(x[i].transcript);if(a&&!seen[a]){seen[a]=1;addCand(a)}}
+        }
+      };
+      r.onerror=function(e){
+        if(e.error==='not-allowed'||e.error==='service-not-allowed'||e.error==='language-not-supported'){srFailed=true;note='';listening=false;if(!text)big.innerHTML=emptyMsg();inp.focus()}
+        else if(e.error==='no-speech'){note='🎤 きこえませんでした。もう一度おす';listening=false}
+        else if(e.error!=='aborted'){note='🎤 もう一度おす';listening=false}
+        setMic();
+      };
+      r.onend=function(){if(rec===r){listening=false;setMic()}};
+      r.start();
+    }catch(err){listening=false;note='🎤 もう一度おす';setMic()}
   }
   function addCand(a){
     var b=document.createElement('button');b.type='button';b.textContent=a;
@@ -180,7 +170,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
       cands.innerHTML='';
       try{dictation.start().catch(function(){})}catch(e){}
     }else if(SR&&!srFailed){
-      cands.innerHTML='';startSR();
+      cands.innerHTML='';if(listening){killRec();note='';setMic()}else startSR();
     }else{inp.focus()}
   });
   function bindDictation(d){
