@@ -26,6 +26,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
 .cands::-webkit-scrollbar{display:none}
 .cands button{flex:none;white-space:nowrap;font-size:20px;padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
 .cands:empty{display:none}
+.cands .st{flex:none;white-space:nowrap;font-size:14px;padding:10px 6px;color:var(--sub)}
 #disp{flex:1;min-height:110px;display:flex;align-items:center;justify-content:center;background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden;text-align:center;position:relative}
 #big{font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;line-height:1.05;white-space:nowrap;font-weight:600;letter-spacing:0}
 #big.empty{font-family:inherit;font-weight:400;color:var(--sub);white-space:normal;font-size:20px;padding:0 20px;line-height:1.5}
@@ -114,10 +115,10 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
   if(window.ResizeObserver)new ResizeObserver(fit).observe(disp);
   window.addEventListener('resize',fit);
 
-  inp.addEventListener('input',function(){var v=clean(inp.value);show(v);cands.innerHTML='';if(v)scheduleCands([v]);else clearTimeout(candTimer)});
+  inp.addEventListener('input',function(){var v=clean(inp.value);show(v);cands.innerHTML='';paintSt();if(v)scheduleCands([v]);else clearTimeout(candTimer)});
   inp.addEventListener('keydown',function(e){if(e.key==='Enter'){inp.blur()}});
 
-  $('reset').addEventListener('click',function(){cands.innerHTML='';clearTimeout(candTimer);candToken++;baseRaw=lastRaw;show('')});
+  $('reset').addEventListener('click',function(){cands.innerHTML='';paintSt();clearTimeout(candTimer);candToken++;baseRaw=lastRaw;show('')});
 
   /* ---------- 登録 ---------- */
   reg.addEventListener('click',function(){
@@ -139,25 +140,108 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
   var candTimer=null,candToken=0;
   function toHira(t){return t.replace(/[ァ-ヶ]/g,function(c){return String.fromCharCode(c.charCodeAt(0)-0x60)})}
   function isKana(t){return /^[ぁ-ゖー]+$/.test(toHira(t))}
+  /* 読みを調べる辞書は「裏の作業員(Worker)」に任せる。画面は止まらない */
+  var wk=null,wkReady=false,wkFailed=false,wkId=0,wkWait={},lastAlts=[],wkText='';
+  var WK_SRC=[
+  "var tk=null,q=[],bufs={},loaded=0;",
+  "var BASE='https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/dict/';",
+  "var FILES=['base','cc','check','tid','tid_map','tid_pos','unk','unk_char','unk_compat','unk_invoke','unk_map','unk_pos'];",
+  "var TOTAL=17900000;",
+  "importScripts('https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/build/kuromoji.js');",
+  "function run(m){var r=m.text;try{r=tk.tokenize(m.text).map(function(x){return (x.reading&&x.reading!=='*')?x.reading:x.surface_form}).join('')}catch(e){}postMessage({type:'r',id:m.id,reading:r})}",
+  "function prog(){postMessage({type:'p',pct:Math.min(99,Math.floor(loaded/TOTAL*100))})}",
+  "function dl(name){return fetch(BASE+name+'.dat.gz').then(function(r){",
+  "  if(!r.ok)throw new Error('http');",
+  "  if(!r.body||!r.body.getReader){return r.arrayBuffer().then(function(b){loaded+=b.byteLength;prog();bufs[name+'.dat.gz']=b})}",
+  "  var rd=r.body.getReader(),ch=[],n=0;",
+  "  function pump(){return rd.read().then(function(x){",
+  "    if(x.done){var all=new Uint8Array(n),o=0;ch.forEach(function(c){all.set(c,o);o+=c.length});bufs[name+'.dat.gz']=all.buffer;return}",
+  "    ch.push(x.value);n+=x.value.length;loaded+=x.value.length;prog();return pump()})}",
+  "  return pump()})}",
+  "function FakeXHR(){}",
+  "FakeXHR.prototype.open=function(m,u){this.u=String(u).split('/').pop()};",
+  "FakeXHR.prototype.send=function(){var t=this;setTimeout(function(){var b=bufs[t.u];if(!b){t.onerror&&t.onerror('nofile');return}t.status=200;t.response=b;t.onload&&t.onload.call(t)},0)};",
+  "Promise.all(FILES.map(dl)).then(function(){",
+  "  postMessage({type:'build'});self.XMLHttpRequest=FakeXHR;",
+  "  setTimeout(function(){kuromoji.builder({dicPath:BASE}).build(function(e,t){",
+  "    if(e||!t){postMessage({type:'fail'});return}",
+  "    tk=t;bufs={};postMessage({type:'ready'});q.forEach(run);q=[]})},50)",
+  "}).catch(function(){postMessage({type:'fail'})});",
+  "self.onmessage=function(e){if(tk)run(e.data);else q.push(e.data)};"
+  ].join("\n");
+  function wkFail(){wkFailed=true;wkText='辞書を読み込めませんでした';paintSt();if(lastAlts.length)renderCands(lastAlts,[],'dictfail')}
+  function startWk(){
+    if(wk||wkFailed||!window.Worker)return;
+    try{
+      wk=new Worker(URL.createObjectURL(new Blob([WK_SRC],{type:'text/javascript'})));
+      wk.onmessage=function(e){
+        var m=e.data||{};
+        if(m.type==='p'){wkText='📖 辞書をダウンロード中 '+m.pct+'%';paintSt()}
+        else if(m.type==='build'){wkText='📖 辞書を準備中…';paintSt()}
+        else if(m.type==='ready'){wkReady=true;wkText='';paintSt();if(lastAlts.length)scheduleCands(lastAlts)}
+        else if(m.type==='fail'){wkFail()}
+        else if(m.type==='r'&&wkWait[m.id]){var f=wkWait[m.id];delete wkWait[m.id];f(m.reading)}
+      };
+      wk.onerror=function(){wkFail()};
+    }catch(err){wkFail()}
+  }
+  function readingAsync(t){
+    if(!wkReady)return Promise.resolve('');
+    return new Promise(function(res){
+      var id=++wkId;wkWait[id]=function(r){
+        r=toHira(r||'').replace(/ぢ/g,'じ').replace(/づ/g,'ず');res(isKana(r)?r:'');
+      };
+      wk.postMessage({id:id,text:t});
+      setTimeout(function(){if(wkWait[id]){delete wkWait[id];res('')}},4000);
+    });
+  }
+  function fetchConv(rd){
+    var ctl=window.AbortController?new AbortController():null,tm=setTimeout(function(){if(ctl)ctl.abort()},6000);
+    return fetch('https://inputtools.google.com/request?text='+encodeURIComponent(rd)+'&itc=ja-t-i0-und&num=10&cp=0&cs=1&ie=utf-8&oe=utf-8&app=demopage',ctl?{signal:ctl.signal}:{})
+      .then(function(r){return r.json()})
+      .then(function(j){clearTimeout(tm);var c=(j&&j[0]==='SUCCESS'&&j[1]&&j[1][0]&&j[1][0][1]);return c?{ok:true,c:c}:{ok:false,c:[]}})
+      .catch(function(){clearTimeout(tm);return {ok:false,c:[]}});
+  }
   function scheduleCands(alts){
+    lastAlts=alts;
     clearTimeout(candTimer);
-    var reading='';
-    for(var i=0;i<alts.length;i++){if(alts[i]&&isKana(alts[i])){reading=toHira(alts[i]);break}}
     var tok=++candToken;
     candTimer=setTimeout(function(){
-      if(!reading){renderCands(alts,[]);return}
-      var ctl=window.AbortController?new AbortController():null,tm=setTimeout(function(){if(ctl)ctl.abort()},5000);
-      fetch('https://inputtools.google.com/request?text='+encodeURIComponent(reading)+'&itc=ja-t-i0-und&num=10&cp=0&cs=1&ie=utf-8&oe=utf-8&app=demopage',ctl?{signal:ctl.signal}:{})
-        .then(function(r){return r.json()})
-        .then(function(j){clearTimeout(tm);var c=(j&&j[0]==='SUCCESS'&&j[1]&&j[1][0]&&j[1][0][1])||[];if(tok===candToken)renderCands(alts,c)})
-        .catch(function(){clearTimeout(tm);if(tok===candToken)renderCands(alts,[])});
-    },600);
+      var readings=[],pend=[],status='';
+      alts.slice(0,5).forEach(function(a){
+        if(isKana(a)){var rd=toHira(a);if(readings.indexOf(rd)<0)readings.push(rd)}
+        else pend.push(a);
+      });
+      var useWk=pend.length&&!readings.length;   // ひらがなの読みがあれば、それを優先
+      if(useWk){startWk();if(!wkReady)status=wkFailed?'dictfail':'dict'}
+      var step=(useWk&&wkReady)?Promise.all(pend.slice(0,3).map(readingAsync)):Promise.resolve([]);
+      step.then(function(rs){
+        if(tok!==candToken)return;
+        rs.forEach(function(rd){if(rd&&readings.indexOf(rd)<0)readings.push(rd)});
+        readings=readings.slice(0,3);
+        if(!readings.length){renderCands(alts,[],status);return}
+        return Promise.all(readings.map(fetchConv)).then(function(rr){
+          if(tok!==candToken)return;
+          var conv=[],ok=0;rr.forEach(function(x){if(x.ok)ok++;conv=conv.concat(x.c)});
+          renderCands(alts,conv,ok?status:(status||'net'));
+        });
+      });
+    },500);
   }
-  function renderCands(alts,conv){
+  function paintSt(){
+    var el=cands.querySelector('.st');
+    if(!wkText){if(el)el.remove();return}
+    if(!el){el=document.createElement('span');el.className='st';cands.insertBefore(el,cands.firstChild)}
+    el.textContent=wkText;
+  }
+  function addStatus(t){var b=document.createElement('span');b.className='st';b.textContent=t;cands.appendChild(b)}
+  function renderCands(alts,conv,status){
     var seen={},out=[];
-    conv.concat(alts).forEach(function(a){a=clean(a);if(a&&a!==text&&!seen[a]){seen[a]=1;out.push(a)}});
+    conv.concat(alts).forEach(function(a){a=clean(a);if(a&&a!==text&&!seen[a]&&/[\u3040-\u30ff\u3400-\u9fff々]/.test(a)){seen[a]=1;out.push(a)}});
     cands.textContent='';
-    out.slice(0,12).forEach(addCand);
+    out.slice(0,16).forEach(addCand);
+    paintSt();
+    if(status==='net')addStatus('同じ読みの候補を取れませんでした');
   }
 
   function killRec(){
@@ -167,7 +251,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
   }
   // 一度おすと、ずっときいたまま。話すたびに新しい文字に入れかわる
   function startSR(){
-    killRec();note='';srFailed=false;lastRaw='';baseRaw='';
+    killRec();note='';srFailed=false;lastRaw='';baseRaw='';startWk();
     try{
       var r=new SR();rec=r;r.lang='ja-JP';r.continuous=true;r.interimResults=true;r.maxAlternatives=5;
       r.onstart=function(){listening=true;log('start');setMic()};
@@ -178,7 +262,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
         if(baseRaw&&raw.indexOf(baseRaw)===0)s=raw.slice(baseRaw.length);
         else if(baseRaw&&raw!==baseRaw)baseRaw='';
         if(s)show(s);
-        cands.innerHTML='';
+        cands.innerHTML='';paintSt();
         var alts=[];
         for(var i=0;i<x.length;i++){
           var t=clean(x[i].transcript);
@@ -205,10 +289,10 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
   mic.addEventListener('click',function(){
     if(dictation){
       if(listening){dictation.stop().catch(function(){});return}
-      cands.innerHTML='';
+      cands.innerHTML='';paintSt();
       try{dictation.start().catch(function(){})}catch(e){}
     }else if(SR&&!srFailed){
-      cands.innerHTML='';if(listening){killRec();note='';setMic()}else startSR();
+      cands.innerHTML='';paintSt();if(listening){killRec();note='';setMic()}else startSR();
     }else{inp.focus()}
   });
   function bindDictation(d){
@@ -230,7 +314,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
     items.forEach(function(d){
       var row=document.createElement('div');row.className='row';
       var go=document.createElement('button');go.type='button';go.className='go';go.textContent=d.text;
-      go.addEventListener('click',function(){cands.innerHTML='';show(d.text);closeSheet()});
+      go.addEventListener('click',function(){cands.innerHTML='';paintSt();show(d.text);closeSheet()});
       var del=document.createElement('button');del.type='button';del.className='del';del.textContent=armed===d.id?'本当に消す':'消す';
       if(armed===d.id)del.classList.add('sure');
       del.addEventListener('click',function(){
