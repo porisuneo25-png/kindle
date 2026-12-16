@@ -140,29 +140,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
   var candTimer=null,candToken=0;
   function toHira(t){return t.replace(/[ァ-ヶ]/g,function(c){return String.fromCharCode(c.charCodeAt(0)-0x60)})}
   function isKana(t){return /^[ぁ-ゖー]+$/.test(toHira(t))}
-  var tk=null,tkLoading=false,tkFailed=false;
-  function tkFail(){tkLoading=false;tkFailed=true;if(lastAlts.length)renderCands(lastAlts,[],'dictfail')}
-  function buildTok(){
-    try{kuromoji.builder({dicPath:'https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/dict/'}).build(function(err,t){
-      if(err||!t){tkFail();return}
-      tkLoading=false;tkFailed=false;tk=t;scheduleCands(lastAlts.length?lastAlts:(text?[text]:[]))
-    })}catch(e){tkFail()}
-  }
-  function loadTok(){
-    if(tk||tkLoading)return;tkLoading=true;
-    if(window.kuromoji){buildTok();return}
-    var sc=document.createElement('script');
-    sc.src='https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/build/kuromoji.js';
-    sc.onload=buildTok;
-    sc.onerror=tkFail;
-    document.head.appendChild(sc);
-  }
-  function readingOf(t){
-    try{
-      var r=tk.tokenize(t).map(function(x){return (x.reading&&x.reading!=='*')?x.reading:x.surface_form}).join('');
-      return toHira(r).replace(/ぢ/g,'じ').replace(/づ/g,'ず');
-    }catch(e){return ''}
-  }
+  function loadTok(){}
   var lastAlts=[];
   function scheduleCands(alts){
     lastAlts=alts;
@@ -170,15 +148,12 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
     var tok=++candToken;
     candTimer=setTimeout(function(){
       // 聞き取った候補ぜんぶの「読み」を集める（ひらがな→そのまま、漢字→辞書で調べる）
-      var readings=[],status='',need=false;
+      var readings=[],status='';
       alts.slice(0,5).forEach(function(a){
         var rd='';
         if(isKana(a))rd=toHira(a);
-        else if(tk){var r=readingOf(a);if(r&&isKana(r))rd=r}
-        else need=true;
         if(rd&&readings.indexOf(rd)<0)readings.push(rd);
       });
-      if(need){loadTok();status=tkFailed?'dictfail':'dict'}
       readings=readings.slice(0,3);
       if(!readings.length){renderCands(alts,[],status);return}
       var okCount=0,res=[];
