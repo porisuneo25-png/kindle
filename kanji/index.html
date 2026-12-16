@@ -140,17 +140,21 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
   var candTimer=null,candToken=0;
   function toHira(t){return t.replace(/[ァ-ヶ]/g,function(c){return String.fromCharCode(c.charCodeAt(0)-0x60)})}
   function isKana(t){return /^[ぁ-ゖー]+$/.test(toHira(t))}
-  var tk=null,tkLoading=false;
+  var tk=null,tkLoading=false,tkFailed=false;
+  function tkFail(){tkLoading=false;tkFailed=true;if(lastAlts.length)renderCands(lastAlts,[],'dictfail')}
+  function buildTok(){
+    try{kuromoji.builder({dicPath:'https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/dict/'}).build(function(err,t){
+      if(err||!t){tkFail();return}
+      tkLoading=false;tkFailed=false;tk=t;scheduleCands(lastAlts.length?lastAlts:(text?[text]:[]))
+    })}catch(e){tkFail()}
+  }
   function loadTok(){
     if(tk||tkLoading)return;tkLoading=true;
+    if(window.kuromoji){buildTok();return}
     var sc=document.createElement('script');
     sc.src='https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/build/kuromoji.js';
-    sc.onload=function(){
-      try{kuromoji.builder({dicPath:'https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/dict/'}).build(function(err,t){
-        tkLoading=false;if(!err&&t){tk=t;scheduleCands(lastAlts.length?lastAlts:(text?[text]:[]))}
-      })}catch(e){tkLoading=false}
-    };
-    sc.onerror=function(){tkLoading=false};
+    sc.onload=buildTok;
+    sc.onerror=tkFail;
     document.head.appendChild(sc);
   }
   function readingOf(t){
@@ -174,7 +178,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
         else need=true;
         if(rd&&readings.indexOf(rd)<0)readings.push(rd);
       });
-      if(need){loadTok();if(!readings.length)status='dict'}
+      if(need){loadTok();status=tkFailed?'dictfail':'dict'}
       readings=readings.slice(0,3);
       if(!readings.length){renderCands(alts,[],status);return}
       var okCount=0,res=[];
@@ -201,6 +205,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
     cands.textContent='';
     out.slice(0,16).forEach(addCand);
     if(status==='dict')addStatus('📖 辞書を準備中…（最初だけ時間がかかります）');
+    else if(status==='dictfail')addStatus('辞書を読み込めませんでした（もう一度話すと再挑戦します）');
     else if(status==='net')addStatus('同じ読みの候補を取れませんでした');
   }
 
