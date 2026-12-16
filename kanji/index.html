@@ -246,6 +246,20 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
   $('closeDict').addEventListener('click',closeSheet);
   q.addEventListener('input',renderList);
 
+  /* ---------- 画面をつけっぱなしにする ---------- */
+  var wake=null;
+  function keepAwake(){
+    try{
+      if(!navigator.wakeLock||wake||document.visibilityState!=='visible')return;
+      navigator.wakeLock.request('screen').then(function(l){
+        wake=l;l.addEventListener('release',function(){wake=null});
+      }).catch(function(){});
+    }catch(e){}
+  }
+  keepAwake();
+  document.addEventListener('visibilitychange',keepAwake);
+  document.addEventListener('pointerdown',keepAwake);
+
   /* ---------- 起動 ---------- */
   loadLocal();sortDict();renderList();setMic();
 
