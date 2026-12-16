@@ -26,6 +26,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
 .cands::-webkit-scrollbar{display:none}
 .cands button{flex:none;white-space:nowrap;font-size:20px;padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
 .cands:empty{display:none}
+.cands .st{flex:none;white-space:nowrap;font-size:14px;padding:10px 6px;color:var(--sub)}
 #disp{flex:1;min-height:110px;display:flex;align-items:center;justify-content:center;background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden;text-align:center;position:relative}
 #big{font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;line-height:1.05;white-space:nowrap;font-weight:600;letter-spacing:0}
 #big.empty{font-family:inherit;font-weight:400;color:var(--sub);white-space:normal;font-size:20px;padding:0 20px;line-height:1.5}
@@ -146,7 +147,76 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
     sc.src='https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/build/kuromoji.js';
     sc.onload=function(){
       try{kuromoji.builder({dicPath:'https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/dict/'}).build(function(err,t){
-        tkLoading=false;if(!err&&t){tk=t;if(text)scheduleCands([text])}
+        tkLoading=false;if(!err&&t){tk=t;scheduleCands(lastAlts.length?lastAlts:(text?[text]:[]))}
+      })}catch(e){tkLoading=false}
+    };
+    sc.onerror=function(){tkLoading=false};
+    document.head.appendChild(sc);
+  }
+  function readingOf(t){
+    try{
+      var r=tk.tokenize(t).map(function(x){return (x.reading&&x.reading!=='*')?x.reading:x.surface_form}).join('');
+      return toHira(r).replace(/ぢ/g,'じ').replace(/づ/g,'ず');
+    }catch(e){return ''}
+  }
+  var lastAlts=[];
+  function scheduleCands(alts){
+    lastAlts=alts;
+    clearTimeout(candTimer);
+    var tok=++candToken;
+    candTimer=setTimeout(function(){
+      // 聞き取った候補ぜんぶの「読み」を集める（ひらがな→そのまま、漢字→辞書で調べる）
+      var readings=[],status='',need=false;
+      alts.slice(0,5).forEach(function(a){
+        var rd='';
+        if(isKana(a))rd=toHira(a);
+        else if(tk){var r=readingOf(a);if(r&&isKana(r))rd=r}
+        else need=true;
+        if(rd&&readings.indexOf(rd)<0)readings.push(rd);
+      });
+      if(need){loadTok();if(!readings.length)status='dict'}
+      readings=readings.slice(0,3);
+      if(!readings.length){renderCands(alts,[],status);return}
+      var okCount=0,res=[];
+      var jobs=readings.map(function(rd,i){
+        var ctl=window.AbortController?new AbortController():null,tm=setTimeout(function(){if(ctl)ctl.abort()},6000);
+        return fetch('https://inputtools.google.com/request?text='+encodeURIComponent(rd)+'&itc=ja-t-i0-und&num=10&cp=0&cs=1&ie=utf-8&oe=utf-8&app=demopage',ctl?{signal:ctl.signal}:{})
+          .then(function(r){return r.json()})
+          .then(function(j){clearTimeout(tm);var c=(j&&j[0]==='SUCCESS'&&j[1]&&j[1][0]&&j[1][0][1])||[];okCount++;res[i]=c})
+          .catch(function(){clearTimeout(tm);res[i]=[]});
+      });
+      Promise.all(jobs).then(function(){
+        if(tok!==candToken)return;
+        var conv=[];res.forEach(function(c){conv=conv.concat(c||[])});
+        renderCands(alts,conv,okCount?status:'net');
+      });
+    },500);
+  }
+  function addStatus(t){
+    var b=document.createElement('span');b.className='st';b.textContent=t;cands.appendChild(b);
+  }
+  function renderCands(alts,conv,status){
+    var seen={},out=[];
+    conv.concat(alts).forEach(function(a){a=clean(a);if(a&&a!==text&&!seen[a]){seen[a]=1;out.push(a)}});
+    cands.textContent='';
+    out.slice(0,16).forEach(addCand);
+    if(status==='dict')addStatus('📖 辞書を準備中…（最初だけ時間がかかります）');
+    else if(status==='net')addStatus('同じ読みの候補を取れませんでした');
+  }
+
+  var lastRaw='',baseRaw='';
+  /* ---------- 漢字の候補（同じ読みの別の漢字） ---------- */
+  var candTimer=null,candToken=0;
+  function toHira(t){return t.replace(/[ァ-ヶ]/g,function(c){return String.fromCharCode(c.charCodeAt(0)-0x60)})}
+  function isKana(t){return /^[ぁ-ゖー]+$/.test(toHira(t))}
+  var tk=null,tkLoading=false;
+  function loadTok(){
+    if(tk||tkLoading)return;tkLoading=true;
+    var sc=document.createElement('script');
+    sc.src='https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/build/kuromoji.js';
+    sc.onload=function(){
+      try{kuromoji.builder({dicPath:'https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/dict/'}).build(function(err,t){
+        tkLoading=false;if(!err&&t){tk=t;scheduleCands(lastAlts.length?lastAlts:(text?[text]:[]))}
       })}catch(e){tkLoading=false}
     };
     sc.onerror=function(){tkLoading=false};
