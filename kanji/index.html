@@ -26,6 +26,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
 .cands::-webkit-scrollbar{display:none}
 .cands button{flex:none;white-space:nowrap;font-size:20px;padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
 .cands:empty{display:none}
+.cands .rd{flex:none;white-space:nowrap;align-self:center;font-size:13px;color:var(--sub);padding:0 6px 0 10px;border-left:2px solid var(--line)}
 .cands .st{flex:none;white-space:nowrap;font-size:14px;padding:10px 6px;color:var(--sub)}
 #disp{flex:1;min-height:110px;display:flex;align-items:center;justify-content:center;background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden;text-align:center;position:relative}
 #big{font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;line-height:1.05;white-space:nowrap;font-weight:600;letter-spacing:0}
@@ -222,8 +223,8 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
         if(!readings.length){renderCands(alts,[],status);return}
         return Promise.all(readings.map(fetchConv)).then(function(rr){
           if(tok!==candToken)return;
-          var conv=[],ok=0;rr.forEach(function(x){if(x.ok)ok++;conv=conv.concat(x.c)});
-          renderCands(alts,conv,ok?status:(status||'net'));
+          var groups=[],ok=0;rr.forEach(function(x,i){if(x.ok)ok++;groups.push({rd:readings[i],c:x.c})});
+          renderCands(alts,groups,ok?status:(status||'net'));
         });
       });
     },500);
@@ -235,11 +236,22 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
     el.textContent=wkText;
   }
   function addStatus(t){var b=document.createElement('span');b.className='st';b.textContent=t;cands.appendChild(b)}
-  function renderCands(alts,conv,status){
-    var seen={},out=[];
-    conv.concat(alts).forEach(function(a){a=clean(a);if(a&&a!==text&&!seen[a]&&/[\u3040-\u30ff\u3400-\u9fff々]/.test(a)){seen[a]=1;out.push(a)}});
+  function addLabel(t){var b=document.createElement('span');b.className='rd';b.textContent=t;cands.appendChild(b)}
+  function renderCands(alts,groups,status){
+    var seen={};
+    var good=function(a){return a&&a!==text&&!seen[a]&&/[\u3040-\u30ff\u3400-\u9fff々]/.test(a)};
     cands.textContent='';
-    out.slice(0,16).forEach(addCand);
+    // 読みごとに、ラベルをつけて並べる（どの読みの候補かわかる）
+    groups.forEach(function(g){
+      var list=[];
+      g.c.forEach(function(a){a=clean(a);if(good(a)){seen[a]=1;list.push(a)}});
+      if(!list.length)return;
+      addLabel(g.rd);
+      list.slice(0,6).forEach(addCand);
+    });
+    var rest=[];
+    alts.forEach(function(a){a=clean(a);if(good(a)){seen[a]=1;rest.push(a)}});
+    if(rest.length){addLabel('聞き取り');rest.forEach(addCand)}
     paintSt();
     if(status==='net')addStatus('同じ読みの候補を取れませんでした');
   }
