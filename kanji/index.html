@@ -198,7 +198,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
   }
   function fetchConv(rd){
     var ctl=window.AbortController?new AbortController():null,tm=setTimeout(function(){if(ctl)ctl.abort()},6000);
-    return fetch('https://inputtools.google.com/request?text='+encodeURIComponent(rd)+'&itc=ja-t-i0-und&num=10&cp=0&cs=1&ie=utf-8&oe=utf-8&app=demopage',ctl?{signal:ctl.signal}:{})
+    return fetch('https://inputtools.google.com/request?text='+encodeURIComponent(rd)+'&itc=ja-t-i0-und&num=60&cp=0&cs=1&ie=utf-8&oe=utf-8&app=demopage',ctl?{signal:ctl.signal}:{})
       .then(function(r){return r.json()})
       .then(function(j){clearTimeout(tm);var c=(j&&j[0]==='SUCCESS'&&j[1]&&j[1][0]&&j[1][0][1]);return c?{ok:true,c:c}:{ok:false,c:[]}})
       .catch(function(){clearTimeout(tm);return {ok:false,c:[]}});
@@ -208,22 +208,29 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
     clearTimeout(candTimer);
     var tok=++candToken;
     candTimer=setTimeout(function(){
-      var readings=[],pend=[],status='';
+      var readings=[],pend=[],status='',directRd={};
       alts.slice(0,5).forEach(function(a){
-        if(isKana(a)){var rd=toHira(a);if(readings.indexOf(rd)<0)readings.push(rd)}
+        if(isKana(a)){var rd=toHira(a);directRd[rd]=1;if(readings.indexOf(rd)<0)readings.push(rd)}
         else pend.push(a);
       });
       var useWk=pend.length&&!readings.length;   // ひらがなの読みがあれば、それを優先
       if(useWk){startWk();if(!wkReady)status=wkFailed?'dictfail':'dict'}
-      var step=(useWk&&wkReady)?Promise.all(pend.slice(0,3).map(readingAsync)):Promise.resolve([]);
+      var step=(useWk&&wkReady)?Promise.all(pend.slice(0,5).map(readingAsync)):Promise.resolve([]);
       step.then(function(rs){
         if(tok!==candToken)return;
         rs.forEach(function(rd){if(rd&&readings.indexOf(rd)<0)readings.push(rd)});
-        readings=readings.slice(0,3);
+        readings=readings.slice(0,5);
         if(!readings.length){renderCands(alts,[],status);return}
         return Promise.all(readings.map(fetchConv)).then(function(rr){
           if(tok!==candToken)return;
-          var groups=[],ok=0;rr.forEach(function(x,i){if(x.ok)ok++;groups.push({rd:readings[i],c:x.c})});
+          var groups=[],ok=0,altSet=alts.map(clean);
+          rr.forEach(function(x,i){
+            if(x.ok)ok++;
+            var sup=0;altSet.forEach(function(a){if(a&&x.c.indexOf(a)>=0)sup++});
+            groups.push({rd:readings[i],c:x.c,sc:sup+(directRd[readings[i]]?10:0),i:i});
+          });
+          groups.sort(function(a,b){return b.sc-a.sc||a.i-b.i});
+          groups=groups.slice(0,3);
           renderCands(alts,groups,ok?status:(status||'net'));
         });
       });
@@ -239,15 +246,15 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
   function addLabel(t){var b=document.createElement('span');b.className='rd';b.textContent=t;cands.appendChild(b)}
   function renderCands(alts,groups,status){
     var seen={};
-    var good=function(a){return a&&a!==text&&!seen[a]&&/[\u3040-\u30ff\u3400-\u9fff々]/.test(a)};
+    var good=function(a){return a&&a!==text&&!seen[a]&&/[\u3400-\u9fff々]/.test(a)};
     cands.textContent='';
     // 読みごとに、ラベルをつけて並べる（どの読みの候補かわかる）
-    groups.forEach(function(g){
+    groups.forEach(function(g,gi){
       var list=[];
       g.c.forEach(function(a){a=clean(a);if(good(a)){seen[a]=1;list.push(a)}});
       if(!list.length)return;
       addLabel(g.rd);
-      list.slice(0,6).forEach(addCand);
+      list.slice(0,gi===0?14:5).forEach(addCand);
     });
     var rest=[];
     alts.forEach(function(a){a=clean(a);if(good(a)){seen[a]=1;rest.push(a)}});
