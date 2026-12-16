@@ -114,7 +114,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
   if(window.ResizeObserver)new ResizeObserver(fit).observe(disp);
   window.addEventListener('resize',fit);
 
-  inp.addEventListener('input',function(){var v=clean(inp.value);show(v);cands.innerHTML='';if(v)scheduleCands([v]);else clearTimeout(candTimer)});
+  inp.addEventListener('input',function(){loadTok();var v=clean(inp.value);show(v);cands.innerHTML='';if(v)scheduleCands([v]);else clearTimeout(candTimer)});
   inp.addEventListener('keydown',function(e){if(e.key==='Enter'){inp.blur()}});
 
   $('reset').addEventListener('click',function(){cands.innerHTML='';clearTimeout(candTimer);candToken++;baseRaw=lastRaw;show('')});
@@ -139,10 +139,34 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
   var candTimer=null,candToken=0;
   function toHira(t){return t.replace(/[ァ-ヶ]/g,function(c){return String.fromCharCode(c.charCodeAt(0)-0x60)})}
   function isKana(t){return /^[ぁ-ゖー]+$/.test(toHira(t))}
+  var tk=null,tkLoading=false;
+  function loadTok(){
+    if(tk||tkLoading)return;tkLoading=true;
+    var sc=document.createElement('script');
+    sc.src='https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/build/kuromoji.js';
+    sc.onload=function(){
+      try{kuromoji.builder({dicPath:'https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/dict/'}).build(function(err,t){
+        tkLoading=false;if(!err&&t){tk=t;if(text)scheduleCands([text])}
+      })}catch(e){tkLoading=false}
+    };
+    sc.onerror=function(){tkLoading=false};
+    document.head.appendChild(sc);
+  }
+  function readingOf(t){
+    try{
+      var r=tk.tokenize(t).map(function(x){return (x.reading&&x.reading!=='*')?x.reading:x.surface_form}).join('');
+      return toHira(r).replace(/ぢ/g,'じ').replace(/づ/g,'ず');
+    }catch(e){return ''}
+  }
   function scheduleCands(alts){
     clearTimeout(candTimer);
     var reading='';
     for(var i=0;i<alts.length;i++){if(alts[i]&&isKana(alts[i])){reading=toHira(alts[i]);break}}
+    // 漢字だけのときは、読みを自分で調べる
+    if(!reading&&alts[0]){
+      if(tk){var rd=readingOf(alts[0]);if(rd&&isKana(rd))reading=rd}
+      else loadTok();
+    }
     var tok=++candToken;
     candTimer=setTimeout(function(){
       if(!reading){renderCands(alts,[]);return}
@@ -167,7 +191,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
   }
   // 一度おすと、ずっときいたまま。話すたびに新しい文字に入れかわる
   function startSR(){
-    killRec();note='';srFailed=false;lastRaw='';baseRaw='';
+    killRec();note='';srFailed=false;lastRaw='';baseRaw='';loadTok();
     try{
       var r=new SR();rec=r;r.lang='ja-JP';r.continuous=true;r.interimResults=true;r.maxAlternatives=5;
       r.onstart=function(){listening=true;log('start');setMic()};
